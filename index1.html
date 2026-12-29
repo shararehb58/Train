@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Winter Express — Three.js</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050914;font-family:Georgia,serif}
+  #scene{position:fixed;inset:0}
+  #hud{position:fixed;left:22px;top:18px;color:#dcecff;pointer-events:none;text-shadow:0 2px 12px #000}
+  #hud .name{font-size:clamp(18px,3vw,30px);letter-spacing:.16em}
+  #hud .sub{font:10px/1.5 system-ui,sans-serif;letter-spacing:.28em;color:#9eb8d3;margin-top:5px}
+  #hint{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);color:#c3d4e5;background:#071321aa;border:1px solid #9db8d333;border-radius:20px;padding:8px 14px;font:11px system-ui;letter-spacing:.08em}
+  #error{position:fixed;inset:auto 12px 55px;color:#ffd9d9;font:12px system-ui;text-align:center}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}
+</script>
+</head>
+<body>
+<div id="scene"></div>
+<div id="hud"><div class="name">WINTER EXPRESS</div><div class="sub">A JOURNEY THROUGH THE QUIET NORTH</div></div>
+<div id="hint">DRAG TO ORBIT · SCROLL TO ZOOM</div>
+<div id="error"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+const mount=document.getElementById('scene');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x071323);
+scene.fog=new THREE.FogExp2(0x0b1b2b,0.022);
+const camera=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,180);
+camera.position.set(13,8,17);
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.18;
+mount.appendChild(renderer.domElement);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.set(0,2,0);controls.enableDamping=true;controls.maxPolarAngle=Math.PI*.48;controls.minDistance=9;controls.maxDistance=42;
+
+scene.add(new THREE.HemisphereLight(0x9ab8df,0x17202b,1.05));
+const moon=new THREE.DirectionalLight(0x9abfff,2.1);moon.position.set(-8,15,8);moon.castShadow=true;
+moon.shadow.mapSize.set(2048,2048);moon.shadow.camera.left=-22;moon.shadow.camera.right=22;moon.shadow.camera.top=22;moon.shadow.camera.bottom=-22;moon.shadow.bias=-.0002;scene.add(moon);
+const fill=new THREE.DirectionalLight(0x355d91,.75);fill.position.set(8,7,-10);scene.add(fill);
+
+function mat(color,rough=.8,metal=0){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});}
+function box(parent,w,h,d,m,x,y,z){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+function cyl(parent,r1,r2,h,m,x,y,z,seg=20){const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,seg),m);o.rotation.z=Math.PI/2;o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o;}
+
+// Snow ground with subtle procedural bump/roughness texture.
+const groundCanvas=document.createElement('canvas');groundCanvas.width=groundCanvas.height=256;
+const gc=groundCanvas.getContext('2d');gc.fillStyle='#dce8f1';gc.fillRect(0,0,256,256);
+for(let i=0;i<18000;i++){let v=180+Math.random()*65;gc.fillStyle=`rgba(${v},${v+Math.random()*5},${Math.min(255,v+12)},${Math.random()*.22})`;gc.fillRect(Math.random()*256,Math.random()*256,1.5,1.5);}
+const groundTex=new THREE.CanvasTexture(groundCanvas);groundTex.wrapS=groundTex.wrapT=THREE.RepeatWrapping;groundTex.repeat.set(8,8);groundTex.colorSpace=THREE.SRGBColorSpace;
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshStandardMaterial({map:groundTex,color:0xffffff,roughness:.96}));ground.rotation.x=-Math.PI/2;ground.position.y=-.12;ground.receiveShadow=true;scene.add(ground);
+
+// Rail bed and steel tracks.
+const railMat=mat(0x343e4a,.34,.8), sleeperMat=mat(0x302a2b,.9), snowMat=mat(0xe4eff7,.92);
+box(scene,38,.22,3.6,mat(0x26303a),0,.02,0);
+for(let i=-19;i<19;i++){box(scene,.48,.16,3.8,sleeperMat,i*.98,.18,0);}
+for(const z of [-1.15,1.15]){box(scene,38,.18,.16,railMat,0,.32,z);box(scene,38,.045,.19,snowMat,0,.42,z+.01);}
+
+// Train group: longitudinal axis is X.
+const train=new THREE.Group();scene.add(train);
+const black=mat(0x101923,.35,.55), boilerMat=mat(0x172b3b,.3,.72), brass=mat(0xc08a3d,.28,.78), red=mat(0x6f2027,.4,.45), glass=new THREE.MeshStandardMaterial({color:0x91c5df,metalness:.45,roughness:.12,emissive:0x18384a});
+const wheels=[];
+function wheel(x,z,r=.68){
+ const g=new THREE.Group();g.position.set(x,.85,z);train.add(g);
+ const tire=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.22,32),black);tire.rotation.x=Math.PI/2;tire.castShadow=true;g.add(tire);
+ const hub=new THREE.Mesh(new THREE.CylinderGeometry(.17,.17,.25,20),brass);hub.rotation.x=Math.PI/2;g.add(hub);
+ const rim=new THREE.Mesh(new THREE.TorusGeometry(r*.82,.045,8,32),brass);rim.rotation.y=Math.PI/2;g.add(rim);
+ for(let k=0;k<10;k++){const a=k*Math.PI/5;const spoke=box(g,.055,r*.72,.07,brass,0,Math.cos(a)*r*.42,Math.sin(a)*r*.42);spoke.rotation.x=a;}
+ wheels.push({g,x,r});return g;
+}
+for(const x of [-3.1,-1.7,-.3,1.4,2.65]){wheel(x,-1.0,x>1.3?.54:.68);wheel(x,1.0,x>1.3?.54:.68);}
+// Boiler, firebox, cab.
+box(train,3.4,1.45,1.7,boilerMat,-.55,2.05,0);
+const boiler=new THREE.Mesh(new THREE.CylinderGeometry(.78,.78,5.1,32),boilerMat);boiler.rotation.z=Math.PI/2;boiler.position.set(-.35,2.8,0);boiler.castShadow=true;train.add(boiler);
+cyl(train,.82,.82,.18,brass,-2.95,2.8,0,32);
+const frontRing=new THREE.Mesh(new THREE.TorusGeometry(.72,.08,12,40),brass);frontRing.rotation.y=Math.PI/2;frontRing.position.set(-3.05,2.8,0);train.add(frontRing);
+cyl(train,.38,.38,.7,black,-2.1,3.65,0,24);
+cyl(train,.46,.34,.28,brass,-2.1,4.0,0,24);
+box(train,1.9,1.95,1.9,red,2.65,2.15,0);
+box(train,1.65,1.5,1.7,black,2.65,3.85,0);
+for(const z of [-.88,.88])box(train,.12,1.25,.12,brass,2.65,3.88,z);
+box(train,1.7,.12,1.85,red,2.65,4.65,0);
+// Cab windows.
+for(const z of [-.91,.91]){box(train,.9,.72,.035,glass,2.72,3.92,z);box(train,1.05,.08,.08,brass,2.72,4.32,z);}
+box(train,1.4,.22,1.7,black,2.65,4.76,0);
+// Cowcatcher, buffers, headlamp.
+const cow= new THREE.Mesh(new THREE.ConeGeometry(1.05,.9,4),red);cow.rotation.z=-Math.PI/2;cow.scale.set(1,.7,1);cow.position.set(-3.65,.85,0);train.add(cow);
+for(const z of [-.95,.95]){cyl(train,.16,.16,.5,black,-3.3,.65,z);cyl(train,.2,.2,.12,brass,-3.58,.65,z);}
+box(train,.45,.48,.48,brass,-3.2,3.25,0);
+const lamp=new THREE.PointLight(0xffd89a,65,17,2);lamp.position.set(-3.65,3.25,0);train.add(lamp);
+const lampGlass=new THREE.Mesh(new THREE.SphereGeometry(.2,16,16),new THREE.MeshBasicMaterial({color:0xffe6b5}));lampGlass.position.copy(lamp.position);train.add(lampGlass);
+// Headlight cone as transparent volumetric beam.
+const beamGeo=new THREE.ConeGeometry(2.1,10,32,1,true);const beamMat=new THREE.MeshBasicMaterial({color:0xffd99a,transparent:true,opacity:.085,depthWrite:false,side:THREE.DoubleSide});
+const beam=new THREE.Mesh(beamGeo,beamMat);beam.rotation.z=-Math.PI/2;beam.position.set(-8.1,3.25,0);train.add(beam);
+// Side connecting rods animate with wheel rotation.
+const rods=[];
+for(const z of [-1.14,1.14]){
+ const rod=new THREE.Mesh(new THREE.BoxGeometry(3.9,.12,.1),brass);rod.position.set(-.5,.85,z);train.add(rod);rods.push(rod);
+ const link=new THREE.Mesh(new THREE.BoxGeometry(1.35,.09,.09),brass);link.position.set(1.45,.85,z);train.add(link);rods.push(link);
+}
+// Small rivets along boiler.
+for(let x=-2.5;x<1.8;x+=.32)for(let a of [Math.PI/3,Math.PI/2,2*Math.PI/3]){const r=.79;const s=new THREE.Mesh(new THREE.SphereGeometry(.035,8,8),brass);s.position.set(x,2.8+Math.sin(a)*r,Math.cos(a)*r);train.add(s);}
+
+// Cabin in the background.
+const cabin=new THREE.Group();cabin.position.set(7,0,-6);scene.add(cabin);
+const wood=mat(0x513b31), darkWood=mat(0x30272a), warm= new THREE.MeshStandardMaterial({color:0xffb95d,emissive:0xff8a26,emissiveIntensity:2.2,roughness:.3});
+box(cabin,4.6,2.8,3.6,wood,0,1.35,0);
+const roofGeo=new THREE.ConeGeometry(3.25,2.0,4);const roof=new THREE.Mesh(roofGeo,mat(0x263b4a));roof.rotation.y=Math.PI/4;roof.scale.set(1.15,1,1);roof.position.set(0,3.65,0);roof.castShadow=true;cabin.add(roof);
+for(const z of [-1.83,1.83]){box(cabin,.85,1.05,.05,warm,-1.25,1.75,z);box(cabin,.85,1.05,.05,warm,1.25,1.75,z);box(cabin,.95,1.4,.1,darkWood,0,.9,z);}
+const inside=new THREE.PointLight(0xffa64d,22,9);inside.position.set(0,2,-.2);cabin.add(inside);
+for(let i=0;i<8;i++){const log=box(cabin,4.9,.12,.15,snowMat,0,2.75+i*.015,0);log.rotation.z=(i-3.5)*.01;}
+
+// Forest: InstancedMesh for efficient pine trees.
+const pineTrunk= new THREE.CylinderGeometry(.12,.2,1.5,7);
+const pineGeo=new THREE.ConeGeometry(1,2.6,8);
+const pineMat=mat(0x102d31,.9), pineMat2=mat(0x183c40,.92), trunkMat=mat(0x4a382c);
+const treeCount=150, trees=new THREE.InstancedMesh(pineGeo,pineMat,treeCount), trunks=new THREE.InstancedMesh(pineTrunk,trunkMat,treeCount);
+const dummy=new THREE.Object3D();
+for(let i=0;i<treeCount;i++){
+ let x=(Math.random()-.5)*65,z=(Math.random()>.5?1:-1)*(5+Math.random()*18);
+ if(Math.abs(x)<7&&Math.abs(z)<5){x+=Math.sign(x||1)*8;}
+ const h=2.3+Math.random()*3.5,s=.8+Math.random()*.9;
+ dummy.position.set(x,h*.75,z);dummy.scale.set(s,h/2.6,s);dummy.rotation.y=Math.random()*6.28;dummy.updateMatrix();trees.setMatrixAt(i,dummy.matrix);
+ dummy.position.set(x,.7,z);dummy.scale.set(1,h/1.5,1);dummy.updateMatrix();trunks.setMatrixAt(i,dummy.matrix);
+}
+trees.castShadow=true;trees.receiveShadow=true;trunks.castShadow=true;scene.add(trees,trunks);
+
+// Snow banks and scattered drifts.
+for(let i=0;i<45;i++){const r=.35+Math.random()*.9;const drift=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),snowMat);drift.scale.set(r*.9,.12+Math.random()*.2,r*1.5);drift.position.set((Math.random()-.5)*38,.02,(Math.random()-.5)*15);drift.receiveShadow=true;scene.add(drift);}
+
+// Falling snow particle system.
+const snowN=2600,snowPos=new Float32Array(snowN*3),snowVel=new Float32Array(snowN);
+for(let i=0;i<snowN;i++){snowPos[i*3]=(Math.random()-.5)*48;snowPos[i*3+1]=Math.random()*18;snowPos[i*3+2]=(Math.random()-.5)*32;snowVel[i]=.6+Math.random()*1.7;}
+const snowGeo=new THREE.BufferGeometry();snowGeo.setAttribute('position',new THREE.BufferAttribute(snowPos,3));
+const snowPoints=new THREE.Points(snowGeo,new THREE.PointsMaterial({color:0xe6f3ff,size:.055,transparent:true,opacity:.82,depthWrite:false}));scene.add(snowPoints);
+// Steam particles rising from chimney.
+const steamN=240,steamPos=new Float32Array(steamN*3),steamLife=new Float32Array(steamN);
+for(let i=0;i<steamN;i++){steamLife[i]=Math.random();steamPos[i*3]=-2.1;steamPos[i*3+1]=4.2+Math.random()*2;steamPos[i*3+2]=(Math.random()-.5)*.3;}
+const steamGeo=new THREE.BufferGeometry();steamGeo.setAttribute('position',new THREE.BufferAttribute(steamPos,3));
+const steam=new THREE.Points(steamGeo,new THREE.PointsMaterial({color:0xd9e6ef,size:.14,transparent:true,opacity:.35,depthWrite:false}));train.add(steam);
+
+// Stars.
+const starPos=[];for(let i=0;i<600;i++){const a=Math.random()*Math.PI*2,y=5+Math.random()*24,r=25+Math.random()*30;starPos.push(Math.cos(a)*r,y,Math.sin(a)*r);}
+const starGeo=new THREE.BufferGeometry();starGeo.setAttribute('position',new THREE.Float32BufferAttribute(starPos,3));
+scene.add(new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xb8d5f3,size:.055,transparent:true,opacity:.8})));
+
+// Cinematic post processing: bloom + subtle vignette / color grade / focus.
+const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));
+composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.62,.65,.82));
+const grade=new ShaderPass({uniforms:{tDiffuse:{value:null},time:{value:0}},vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`uniform sampler2D tDiffuse;uniform float time;varying vec2 vUv;void main(){vec4 c=texture2D(tDiffuse,vUv);vec3 col=c.rgb;col*=vec3(.91,1.0,1.12);col.r+=.012;col.b+=.025;float vig=smoothstep(.82,.18,distance(vUv,vec2(.5)));col*=mix(.72,1.06,vig);col=(col-.5)*1.08+.5;col=pow(max(col,0.),vec3(.96));gl_FragColor=vec4(col,c.a);}`});
+composer.addPass(grade);
+
+// Ambient snow haze and a little foreground glow.
+const haze=new THREE.Mesh(new THREE.PlaneGeometry(80,16),new THREE.MeshBasicMaterial({color:0x8faec5,transparent:true,opacity:.045,depthWrite:false}));haze.position.set(0,1,-10);scene.add(haze);
+
+const clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);const t=clock.getElapsedTime(),dt=Math.min(clock.getDelta(),.04);
+ // Train glides along the rails and wheels rotate.
+ train.position.x=Math.sin(t*.12)*.55;
+ wheels.forEach(({g,r})=>{g.rotation.z=-t*1.15;});
+ rods.forEach((r,i)=>{r.position.y=.85+Math.sin(t*1.15+(i%2)*Math.PI)*.06;});
+ // Snow drifts diagonally, recycling above the scene.
+ const p=snowGeo.attributes.position.array;
+ for(let i=0;i<snowN;i++){p[i*3+1]-=snowVel[i]*dt;p[i*3]+=.18*dt;if(p[i*3+1]<-.1){p[i*3+1]=18+Math.random()*3;p[i*3]=(Math.random()-.5)*48;}}
+ snowGeo.attributes.position.needsUpdate=true;
+ // Steam puffs rise, spread and fade by size/opacity impression.
+ const sp=steamGeo.attributes.position.array;
+ for(let i=0;i<steamN;i++){steamLife[i]+=dt*.28;if(steamLife[i]>1){steamLife[i]=0;sp[i*3]=-2.1+(Math.random()-.5)*.2;sp[i*3+1]=4.2;sp[i*3+2]=(Math.random()-.5)*.25;}
+ sp[i*3]+=(Math.sin(t+i)*.18)*dt;sp[i*3+1]+=(.55+steamLife[i]*.7)*dt;sp[i*3+2]+=(Math.cos(i*2)*.08)*dt;}
+ steamGeo.attributes.position.needsUpdate=true;
+ lamp.intensity=62+Math.sin(t*3)*2;
+ controls.update();composer.render();
+}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);});
+</script>
+</body>
+</html>
